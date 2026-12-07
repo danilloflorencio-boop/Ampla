@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lerXlsx } from './_ler_xlsx.js';
@@ -11,7 +12,7 @@ import { configDoCliente } from '../src/config/config.js';
 import { montarDemo, EQUIPE_DEMO, REF_DEMO } from '../src/demo/demoPainel.js';
 import { CONFIG_PADRAO } from '../src/config/config.js';
 
-const FIXTURE = new URL('../fixtures/plano_sebrae_empretec_lidere_out2026_REV3.xlsx', import.meta.url).pathname;
+const FIXTURE = fileURLToPath(new URL('../fixtures/plano_sebrae_empretec_lidere_out2026_REV3.xlsx', import.meta.url));
 const REF = '2026-10-19';
 
 function workspace(plano, realizado, analista = null) {

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lerXlsx } from './_ler_xlsx.js';
@@ -8,7 +9,7 @@ import { sugerirVinculos, aplicarSugestoes, alocarRealizado } from '../src/core/
 import { calcularTudo, indexarAlocacoes } from '../src/core/pacing.js';
 import { avaliarRegras, aplicarDecisoes } from '../src/core/regras.js';
 
-const FIXTURE = new URL('../fixtures/plano_sebrae_empretec_lidere_out2026_REV3.xlsx', import.meta.url).pathname;
+const FIXTURE = fileURLToPath(new URL('../fixtures/plano_sebrae_empretec_lidere_out2026_REV3.xlsx', import.meta.url));
 const REF = '2026-10-19';
 
 function cenario(ref = REF, mutar = (r) => r) {

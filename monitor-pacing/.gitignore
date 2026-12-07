@@ -1,3 +1,9 @@
 node_modules/
 .DS_Store
 *.log
+
+# Dados de custo de clientes (gerados pelo consultas_midia/sincronizar.py): nunca vão para o GitHub
+dados/
+dist/dados/
+.env
+*.env

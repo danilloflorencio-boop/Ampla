@@ -56,7 +56,7 @@ const ROTULOS = {
 
 const vazio = (v) => v === null || v === undefined || String(v).trim() === '';
 const texto = (v) => (vazio(v) ? '' : String(v).trim());
-const slug = (s) => normalizar(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+export const slug = (s) => normalizar(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 
 /** Primeiro valor não vazio à direita de uma célula cujo texto começa com o rótulo. */
 function valorDoRotulo(linhas, rotulo, ateLinha) {

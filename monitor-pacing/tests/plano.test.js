@@ -1,9 +1,10 @@
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lerXlsx } from './_ler_xlsx.js';
 import { lerPlano, datasDaTurma, diffPlanos } from '../src/core/plano.js';
 
-const FIXTURE = new URL('../fixtures/plano_sebrae_empretec_lidere_out2026_REV3.xlsx', import.meta.url).pathname;
+const FIXTURE = fileURLToPath(new URL('../fixtures/plano_sebrae_empretec_lidere_out2026_REV3.xlsx', import.meta.url));
 const plano = lerPlano(lerXlsx(FIXTURE), { arquivo: 'SEBRAE - EMPRETEC + LIDERE REV3.xlsx' });
 
 test('lê cliente, veículo, versão e as 4 abas como flights', () => {

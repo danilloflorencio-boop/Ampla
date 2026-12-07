@@ -55,3 +55,27 @@ Nomes alternativos de colunas também são aceitos, como exports do Meta em port
 Hoje a carga é feita por upload, pelo botão "Subir realizado". Quando o conector existir, basta
 um adaptador que produza os registros deste contrato e chame `normalizarRealizado` e
 `mesclarRealizado` (`src/core/realizado.js`). Nada mais no monitor precisa mudar.
+
+## Base de custo automática (view "MIDIA_DADOS".vw_custo_campanhas)
+
+O adaptador já existe e roda fora do monitor: `consultas_midia/sincronizar.py` (Python, só SELECT,
+sessão somente leitura). Ele grava `dados/realizado-auto.js` (e uma cópia em `dist/dados/`), que o
+monitor lê ao abrir, e um CSV por cliente em `dados/csv/` neste formato, para upload manual.
+A pasta `dados/` tem custo de clientes e fica fora do Git (`.gitignore`).
+
+| View | Contrato | Observação |
+|---|---|---|
+| `data` | `data` | |
+| `plataforma` | `plataforma` | `Google`, `Meta`, `Tiktok` → `GOOGLE ADS`, `META ADS`, `TIKTOK ADS` |
+| `custo` | `gasto` | `SUM(custo)` por data × cliente × plataforma × campanha |
+| `campaign_name` | `campanha_id`, `campanha_nome`, `conjunto_id`, `conjunto_nome` | sem conjunto na view: o vínculo com o plano fica no nível da campanha |
+| `cliente` | `conta_id` = cliente · plataforma; `conta_nome` = cliente | sem ID de conta na view |
+| (sincronização) | `data_extracao` | data e hora da carga, fuso America/Sao_Paulo |
+
+A view não traz `orcamento_diario_config` nem `tipo_orcamento`: as regras que dependem do orçamento
+configurado (R11, R15) não disparam, e o ajuste recomendado mostra as duas opções (diária e total).
+O ritmo compara com o plano e com a média dos últimos 7 dias.
+
+Cada cliente do monitor escolhe quais nomes da base usa (`fontesAuto` no workspace), na hora de subir
+o plano ou em "Planos de mídia" › "Trocar base". Sem escolha, liga ao nome igual (sem acento e maiúscula).
+O gasto automático é mesclado em memória (`src/core/auto.js`), sem duplicar e sem ir para o navegador.

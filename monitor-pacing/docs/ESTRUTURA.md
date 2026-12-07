@@ -51,7 +51,7 @@ monitor-pacing/
     config/                parâmetros e textos editáveis pelo time de mídia
     ui/                    telas: HTML em string, CSS e eventos
     demo/                  dados de demonstração e cenários da página de teste
-  tests/                   node --test (53 testes)
+  tests/                   node --test (62 testes)
   tools/                   build, avisos em linha de comando, geração da demo e da fixture
   fixtures/                plano SEBRAE PE REV3 (.xlsx reconstruído) e realizado de exemplo (.csv)
   docs/                    contrato de dados, nomenclatura, regras, avisos e este mapa
@@ -71,6 +71,8 @@ monitor-pacing/
 | `painel.js` | Contas, painel, termômetro, margem dos avisos, ajuste diário ou total, equipe | `contasDoCliente`, `montarPainel`, `termometro`, `foraDaMargem`, `ajusteDaLinha`, `filtrarPainel`, `analistaDaConta`, `podeGerirEquipe` |
 | `avisos.js` | Mensagens do Google Chat | `montarAvisos`, `textoLinha`, `linkDaConta` |
 | `mock.js` | Realizado de demonstração, determinístico | `gerarRealizadoMock` |
+| `auto.js` | Base de custo automática (`dados/realizado-auto.js`): lê o pacote, liga ao cliente e mescla o gasto | `lerPacoteAuto`, `fontesDoCliente`, `realizadoComAuto`, `resumoPacote`, `situacaoAuto` |
+| `clientes.js` | Cliente do plano no upload: opções da caixa de seleção e aplicação da escolha | `opcoesDeCliente`, `aplicarEscolhaDeCliente`, `chaveNome` |
 
 ### Configuração (`src/config`)
 
@@ -122,6 +124,7 @@ Chave `ampla-monitor-pacing:v1` no `localStorage`:
 | `clienteId`, `cliente` | Identificador e nome do cliente |
 | `analista` | E-mail do analista padrão do cliente |
 | `analistaPorConta` | `{ [plataforma]: email }`: analista de uma conta específica, se diferente do padrão |
+| `fontesAuto` | Nomes da base de custo automática ligados ao cliente (sem o campo: nome igual; lista vazia: nenhum) |
 | `planos`, `planoAtivo` | Até 5 versões do plano e qual está valendo |
 | `realizado` | Registros do contrato de dados |
 | `vinculos` | `{ [chave do conjunto]: { linhas, pesos?, origem, confianca?, confirmadoEm } }` |
@@ -213,6 +216,7 @@ Detalhes em `docs/REGRAS.md`.
 
 | Tela | Como chega | Mostra |
 |---|---|---|
+| Planos de mídia | Menu | Subir plano com escolha do cliente, todos os planos do navegador, base de custo de cada um e clientes da base sem plano |
 | Painel | Menu | Todas as contas, como uma MCC: cliente › contas por plataforma. Placar, termômetro geral, filtros "Contas de", "Time de", cliente, plataforma e situação, botão "Visão geral" por cliente e por conta |
 | Equipe e avisos | Menu (só liderança) | Responsável por conta, cadastro da equipe, link do monitor e prévia das mensagens do dia |
 | Visão geral | Botão no painel | Investimento, usado, termômetro, projeção, régua de consumo, gráfico de verba acumulada e linhas em veiculação |
@@ -243,7 +247,7 @@ abre para a liderança. Sem login, esse bloqueio evita engano, mas não é contr
 
 | Comando | Faz |
 |---|---|
-| `npm test` | Roda os 53 testes do núcleo e dos cenários |
+| `npm test` | Roda os 62 testes do núcleo e dos cenários |
 | `npm run build` | Gera `dist/monitor-pacing.html` e `dist/teste-painel.html` |
 | `npm run dev` | Servidor local na porta 5173 |
 | `node tools/avisos.mjs workspace.json [--ref AAAA-MM-DD] [--link URL]` | Avisos do dia em JSON, para o Operações Bot |
@@ -263,6 +267,8 @@ O workflow `.github/workflows/monitor-pacing.yml` roda testes e build a cada mud
 | `pacing.test.js` | Índice, projeções, faixas de status, séries |
 | `regras.test.js` | Alertas esperados e "toda recomendação é executável" |
 | `painel.test.js` | Contas, margem, termômetro, ajuste diário ou total, avisos, liderança, responsável por conta, dado desatualizado |
+| `auto.test.js` | Base de custo automática: pacote, ligação do cliente, mescla sem duplicar, início do plano, selo de atualização |
+| `clientes.test.js` | Caixa de seleção do cliente ao subir o plano |
 | `cenarios.test.js` | Cada caso do roteiro da página de teste; cenário "tudo no ritmo" sem nenhum aviso |
 
 ## Dependências

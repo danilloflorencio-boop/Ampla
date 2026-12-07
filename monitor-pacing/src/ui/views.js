@@ -28,19 +28,28 @@ export function regua(x, { grande = false, tolerancia = 0.1 } = {}) {
     <span class="trilho"><span class="faixa"></span><span class="cheio"></span>${consumo > 1 ? '<span class="excesso"></span>' : ''}<span class="agora"></span></span>${rotulos}</div>`;
 }
 
-export function telaVazia() {
-  return `<section class="vazio">
+/** Selo do topo: quando a base de custo foi atualizada sozinha (sincronizar.py). */
+export function seloAuto(sit) {
+  if (!sit) return '';
+  const classe = sit.estado === 'ok' ? '' : 'velho';
+  const dica = sit.estado === 'velho' ? 'A sincronização automática não rodou. O monitor continua com o último arquivo e aceita “Subir realizado”.' : 'Gasto real lido da base de custo da Ampla';
+  return `<div class="frescor ${classe}" title="${esc(dica)}"><i></i>${esc(sit.texto)}</div>`;
+}
+
+export function telaVazia(sit) {
+  return `<header class="topo"><div class="topo-linha"><div class="marca-app"><h1>Monitor de pacing</h1><span>Ampla · mídia</span></div>${seloAuto(sit)}</div></header>
+  <main><section class="vazio">
     <h2>Comece pelo plano de mídia</h2>
     <p>Importe a planilha do plano no formato Ampla (.xlsx exportado do Google Sheets). Cada aba vira um flight e a coluna “Investimento Plataforma R$” passa a ser a verba monitorada. Depois, suba o realizado das plataformas em CSV ou gere dados de demonstração.</p>
     <div class="botoes">
-      <button class="btn btn-primario" data-acao="importar-plano">Importar plano (.xlsx)</button>
+      <button class="btn btn-primario" data-acao="importar-plano">Subir plano de mídia (.xlsx)</button>
       <button class="btn" data-acao="abrir-demo">Abrir demonstração (SEBRAE PE)</button>
       <button class="btn btn-leve" data-acao="importar-workspace">Importar workspace (.json)</button>
     </div>
-  </section>`;
+  </section></main>`;
 }
 
-const ABAS_GERAIS = ['painel', 'equipe'];
+const ABAS_GERAIS = ['painel', 'planos', 'equipe'];
 
 export function topo(ctx, painel) {
   const { db, ws, ref, estado } = ctx;
@@ -55,17 +64,19 @@ export function topo(ctx, painel) {
   return `<header class="topo">
     <div class="topo-linha">
       <div class="marca-app"><h1>Monitor de pacing</h1><span>Ampla · mídia</span></div>
+      ${seloAuto(ctx.situacaoAuto)}
       <label class="campo">Data de referência <input type="date" value="${esc(ref)}" data-acao-change="trocar-ref"></label>
       ${doCliente ? `<div class="frescor ${velho ? 'velho' : ''}" title="Data da extração mais recente do realizado deste cliente"><i></i>${ext ? `Dados extraídos em ${esc(ext.replace('T', ' ').slice(0, 16))}` : ws?.realizado?.length ? 'Sem data de extração' : 'Sem realizado carregado'}</div>` : ''}
       <label class="campo">Você é
         <select data-acao-change="trocar-usuario"><option value="">Selecione</option>${[...db.equipe.pessoas].filter((x) => x.email).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map((x) => `<option value="${esc(x.email)}" ${x.email === db.preferencias.usuario ? 'selected' : ''}>${esc(x.nome || x.email)}</option>`).join('')}</select></label>
       <div class="acoes-topo">
         ${doCliente ? '<button class="btn" data-acao="importar-realizado">Subir realizado</button>' : ''}
-        <button class="btn btn-leve" data-acao="importar-plano">Importar plano</button>
+        <button class="btn btn-leve" data-acao="importar-plano">Subir plano</button>
       </div>
     </div>
     <nav class="abas" role="tablist">
       ${aba('painel', 'Painel', painel?.placar.comAviso || '', painel?.placar.comAviso > 0)}
+      ${aba('planos', 'Planos de mídia')}
       ${podeGerirEquipe(db.equipe, db.preferencias.usuario) ? aba('equipe', 'Equipe e avisos', painel?.avisos.avisos.length || '') : aba('equipe', '<span aria-hidden="true">🔒</span> Equipe e avisos')}
       <span class="abas-sep" aria-hidden="true"></span>
       <label class="abas-cliente">Cliente
@@ -444,6 +455,7 @@ export function telaPlano(ctx) {
         <div><dt>Plataformas</dt><dd style="font-size:16px">${esc(plats)}</dd></div>
         <div><dt>Última extração</dt><dd style="font-size:16px">${esc((ctx.ultimaExtracao || '—').replace('T', ' ').slice(0, 16))}</dd></div>
       </dl>
+      ${blocoBaseDeCusto(ctx)}
       <div class="acoes-topo">
         <button class="btn btn-mini" data-acao="importar-realizado">Subir CSV</button>
         <button class="btn btn-mini" data-acao="gerar-mock">Gerar demonstração</button>
@@ -524,3 +536,80 @@ export function painelLinha(ctx, linhaId) {
 }
 
 export { agregar };
+
+// ---------------------------------------------------------------- planos de mídia e base de custo
+const ORIGEM_FONTE = { escolha: 'escolhido', nome: 'nome igual', nenhuma: '' };
+const dataAno = (iso) => (iso ? `${dataCurta(iso)}/${iso.slice(2, 4)}` : '—');
+
+function textoFontes(f) {
+  if (!f) return '<span class="mudo">sem base automática carregada</span>';
+  if (!f.nomes.length) return `<span class="mudo">${f.ausentes.length ? `${esc(f.ausentes.join(', '))} (fora da base)` : 'não ligado'}</span>`;
+  return `${esc(f.nomes.join(' + '))} <span class="mudo">(${ORIGEM_FONTE[f.origem]})</span>${f.ausentes.length ? ` <span class="mudo">· fora da base: ${esc(f.ausentes.join(', '))}</span>` : ''}`;
+}
+
+function blocoBaseDeCusto(ctx) {
+  if (!ctx.auto) return '';
+  return `<p class="sub">Base de custo automática: ${textoFontes(ctx.fontesAuto)}
+    <button class="btn btn-leve btn-mini" data-trocar-fontes="${esc(ctx.ws.clienteId)}">Trocar</button></p>`;
+}
+
+/** Área "Planos de mídia": todos os planos deste navegador, com o cliente da base de custo de cada um. */
+export function telaPlanos(ctx) {
+  const { db } = ctx;
+  const lista = Object.values(db.clientes).sort((a, b) => a.cliente.localeCompare(b.cliente, 'pt-BR'));
+  const resumo = new Map((ctx.resumoAuto || []).map((r) => [r.nome, r]));
+  const ligados = new Set(lista.flatMap((w) => ctx.fontesPorCliente[w.clienteId]?.nomes || []));
+  const semPlano = (ctx.resumoAuto || []).filter((r) => !ligados.has(r.nome));
+  return `<section class="bloco">
+    <h2>Planos de mídia</h2>
+    <p class="sub">Suba aqui o plano de mídia (.xlsx no formato Ampla) de cada cliente. Ao subir, escolha o cliente na lista: um nome fora do padrão na planilha fica ligado ao cliente certo e ao gasto da base de custo.</p>
+    <div class="acoes-topo" style="margin-bottom:14px"><button class="btn btn-primario" data-acao="importar-plano">Subir plano de mídia (.xlsx)</button></div>
+    <div class="rolagem"><table class="dados"><thead><tr><th>Cliente no monitor</th><th>Nome na planilha</th><th>Plano</th><th>Importado em</th><th>Base de custo</th><th class="num">Gasto na base</th><th></th></tr></thead>
+    <tbody>${lista.map((w) => {
+      const p = w.planos.find((x) => x.id === w.planoAtivo) || w.planos[0];
+      const f = ctx.fontesPorCliente[w.clienteId];
+      const gasto = f ? f.nomes.reduce((t, n) => t + (resumo.get(n)?.gasto || 0), 0) : 0;
+      return `<tr><td class="nome"><button class="btn btn-leve btn-mini" data-abrir-cliente="${esc(w.clienteId)}">${esc(w.cliente)}</button></td>
+        <td>${esc(p?.clienteNaPlanilha || p?.cliente || '')}</td>
+        <td>${esc(p?.arquivo || '')}${p?.versao ? ` · ${esc(p.versao)}` : ''}</td>
+        <td>${esc((p?.importadoEm || '').slice(0, 10).split('-').reverse().join('/'))}</td>
+        <td class="nome">${textoFontes(f)}</td>
+        <td class="num">${f?.nomes.length ? brl(gasto) : '—'}</td>
+        <td>${ctx.auto ? `<button class="btn btn-leve btn-mini" data-trocar-fontes="${esc(w.clienteId)}">Trocar base</button>` : ''}</td></tr>`;
+    }).join('') || '<tr><td colspan="7" class="mudo">Nenhum plano neste navegador ainda.</td></tr>'}</tbody></table></div>
+    <p class="dica">Por enquanto os planos ficam guardados neste navegador. Para outra pessoa ver, use “Exportar workspace” em Plano e dados, até o monitor ter armazenamento compartilhado.</p>
+  </section>
+  ${ctx.auto ? `<section class="bloco" style="margin-top:20px"><h2>Clientes da base de custo sem plano (${semPlano.length})</h2>
+    <p class="sub">Têm gasto na base de custo, mas nenhum plano ligado neste navegador.</p>
+    <div class="rolagem"><table class="dados"><thead><tr><th>Nome na base</th><th>Plataformas</th><th>Período</th><th class="num">Gasto</th></tr></thead>
+    <tbody>${semPlano.map((r) => `<tr><td>${esc(r.nome)}</td><td>${esc(r.plataformas.join(', '))}</td><td>${dataAno(r.inicio)} a ${dataAno(r.fim)}</td><td class="num">${brl(r.gasto)}</td></tr>`).join('') || '<tr><td colspan="4" class="mudo">Todos ligados.</td></tr>'}</tbody></table></div>
+  </section>` : ''}`;
+}
+
+/** Caixa de seleção do cliente ao subir um plano. */
+export function dialogoClienteDoPlano(op, plano) {
+  const opt = (o) => `<option value="${esc(o.valor)}" ${o.valor === op.sugestao ? 'selected' : ''}>${esc(o.rotulo)}</option>`;
+  return `<h2>De qual cliente é este plano?</h2>
+    <p>${esc(plano.arquivo)}: ${plano.linhas.length} linha(s) em ${plano.flights.length} flight(s). Na planilha, o cliente está como <span class="forte">${esc(op.nomePlanilha || 'sem nome')}</span>.</p>
+    <label class="campo campo-largo">Cliente
+      <select name="cliente-plano" data-cliente-plano>
+        <option value="planilha" ${op.sugestao === 'planilha' ? 'selected' : ''}>Usar o nome da planilha: ${esc(op.nomePlanilha || 'sem nome')}</option>
+        ${op.existentes.length ? `<optgroup label="Clientes já no monitor">${op.existentes.map(opt).join('')}</optgroup>` : ''}
+        ${op.base.length ? `<optgroup label="Clientes da base de custo">${op.base.map(opt).join('')}</optgroup>` : ''}
+        <option value="novo">Outro nome…</option>
+      </select></label>
+    <label class="campo campo-largo" data-nome-novo hidden style="margin-top:8px">Nome do cliente<input type="text" name="nome-novo" placeholder="Ex.: Colegio Damas"></label>
+    <p class="dica">Escolher um cliente da base de custo liga o gasto real automático a este plano. Escolher um cliente que já está no monitor substitui o plano dele (os vínculos das linhas que continuam são mantidos).</p>
+    <div class="botoes"><button class="btn" data-fechar-dialogo>Cancelar</button><button class="btn btn-primario" data-acao="confirmar-cliente-plano">Continuar</button></div>`;
+}
+
+/** Escolha dos nomes da base de custo ligados a um cliente do monitor. */
+export function dialogoFontes(w, resumo, fontes) {
+  const marcados = new Set(fontes?.nomes || []);
+  return `<h2>Base de custo de ${esc(w.cliente)}</h2>
+    <p>Marque o(s) nome(s) da base de custo que são deste cliente. Pode marcar mais de um (ex.: as marcas da Moura) ou nenhum.</p>
+    <label class="campo" style="margin-bottom:8px">Filtrar<input type="search" data-filtrar-lista placeholder="nome do cliente"></label>
+    <div class="lista-check">${resumo.map((r) => `<label data-texto="${esc(r.nome.toLowerCase())}"><input type="checkbox" name="fonte" value="${esc(r.nome)}" ${marcados.has(r.nome) ? 'checked' : ''}>
+      <span>${esc(r.nome)}<br><span class="mudo">${esc(r.plataformas.join(', '))} · ${brl(r.gasto)} · ${dataAno(r.inicio)} a ${dataAno(r.fim)}</span></span></label>`).join('')}</div>
+    <div class="botoes"><button class="btn btn-leve" data-fontes-padrao="${esc(w.clienteId)}">Voltar ao nome igual</button><button class="btn" data-fechar-dialogo>Cancelar</button><button class="btn btn-primario" data-salvar-fontes="${esc(w.clienteId)}">Salvar</button></div>`;
+}

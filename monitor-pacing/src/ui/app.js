@@ -10,12 +10,14 @@ import { gerarRealizadoMock } from '../core/mock.js';
 import { montarPainel, filtrarPainel, podeGerirEquipe, ehLideranca, planoAtivo } from '../core/painel.js';
 import { montarAvisos } from '../core/avisos.js';
 import { configDoCliente } from '../config/config.js';
+import { lerPacoteAuto, realizadoComAuto, fontesDoCliente, resumoPacote, situacaoAuto } from '../core/auto.js';
+import { opcoesDeCliente, aplicarEscolhaDeCliente } from '../core/clientes.js';
 import * as armazenamento from './storage.js';
 import * as V from './views.js';
 import { graficoAcumulado, graficoDiario, destruirGraficos } from './charts.js';
 import { montarDemo, EQUIPE_DEMO, REF_DEMO } from '../demo/demoPainel.js';
 
-const ABAS_GERAIS = ['painel', 'equipe'];
+const ABAS_GERAIS = ['painel', 'planos', 'equipe'];
 const FILTRO_PAINEL_VAZIO = { analista: '', lideranca: '', cliente: '', plataforma: '', situacao: '' };
 
 const db0 = armazenamento.carregar();
@@ -29,10 +31,40 @@ const estado = {
   filtroAlertas: { estado: 'aberto', severidade: '', regra: '' },
   detalhe: null,
   pendente: null,
+  auto: null, // realizado automático lido de dados/realizado-auto.js (sincronizar.py)
+  autoLido: false,
 };
 
 const $ = (s, el = document) => el.querySelector(s);
 const ws = () => estado.db.clientes[estado.db.clienteAtivo] || null;
+
+// Realizado automático: mesclado em memória (sem duplicar e sem ir para o localStorage).
+// O workspace guarda só o que veio por upload; a cópia "efetiva" é o que o núcleo calcula.
+const memoAuto = new WeakMap();
+const nomesAuto = () => (estado.auto ? [...estado.auto.clientes.keys()] : []);
+const fontesDe = (w) => (estado.auto && w ? fontesDoCliente(w, nomesAuto()) : null);
+function efetivo(w) {
+  if (!w || !estado.auto) return w;
+  const chave = `${estado.auto.geradoEm}|${JSON.stringify(w.fontesAuto ?? null)}|${w.cliente}`;
+  let m = memoAuto.get(w);
+  if (!m || m.chave !== chave || m.base !== w.realizado) {
+    m = { chave, base: w.realizado, regs: realizadoComAuto(w, estado.auto) };
+    memoAuto.set(w, m);
+  }
+  return { ...w, realizado: m.regs };
+}
+let resumoMemo = { auto: null, lista: [] };
+function infoAuto() {
+  if (resumoMemo.auto !== estado.auto) resumoMemo = { auto: estado.auto, lista: resumoPacote(estado.auto) };
+  const fontesPorCliente = Object.fromEntries(Object.values(estado.db.clientes).map((w) => [w.clienteId, fontesDe(w)]));
+  return {
+    auto: estado.auto,
+    situacaoAuto: estado.autoLido ? situacaoAuto(estado.auto, new Date(), configDoCliente({}).regras.dadosDesatualizadosHoras) : null,
+    resumoAuto: resumoMemo.lista,
+    fontesPorCliente,
+  };
+}
+
 const persistir = () => { if (!armazenamento.salvar(estado.db)) toast('Não foi possível salvar no navegador (armazenamento cheio ou bloqueado).'); };
 
 function toast(msg) {
@@ -61,14 +93,14 @@ async function copiar(texto) {
 
 // ------------------------------------------------------------------ cálculo derivado
 function calcular() {
-  const c = contextoCliente(ws(), estado.ref, estado.filtros);
-  return c && { ...c, db: estado.db, estado };
+  const c = contextoCliente(efetivo(ws()), estado.ref, estado.filtros);
+  return c && { ...c, db: estado.db, estado, ...infoAuto(), fontesAuto: fontesDe(ws()) };
 }
 
 /** Painel com todas as contas de todos os clientes deste navegador, e os avisos do dia. */
 function calcularPainel() {
   const cfg = configDoCliente({ avisos: { linkPainel: estado.db.preferencias.linkPainel || '' } });
-  const painel = montarPainel(Object.values(estado.db.clientes), estado.ref);
+  const painel = montarPainel(Object.values(estado.db.clientes).map(efetivo), estado.ref);
   return {
     ...painel, cfg,
     filtradas: filtrarPainel(painel.contas, estado.filtroPainel, estado.db.equipe),
@@ -85,13 +117,13 @@ function render() {
   if (!estado.db.clientes[estado.db.clienteAtivo]) estado.db.clienteAtivo = Object.keys(estado.db.clientes)[0] || null;
   ctxAtual = calcular();
   if (!ctxAtual) {
-    app.innerHTML = `<header class="topo"><div class="topo-linha"><div class="marca-app"><h1>Monitor de pacing</h1><span>Ampla · mídia</span></div></div></header><main>${V.telaVazia()}</main>`;
+    app.innerHTML = V.telaVazia(infoAuto().situacaoAuto);
     return;
   }
   painelAtual = calcularPainel();
   const c = ctxAtual;
   const telas = {
-    painel: () => V.telaPainel(painelAtual, estado, estado.db), equipe: () => V.telaEquipe(painelAtual, estado.db),
+    painel: () => V.telaPainel(painelAtual, estado, estado.db), planos: () => V.telaPlanos(c), equipe: () => V.telaEquipe(painelAtual, estado.db),
     geral: V.visaoGeral, alertas: V.telaAlertas, vinculos: V.telaVinculos, plano: V.telaPlano,
   };
   app.innerHTML = `${V.topo(c, painelAtual)}<main id="principal" class="${ABAS_GERAIS.includes(estado.aba) ? 'principal-geral' : ''}">${(telas[estado.aba] || V.visaoGeral)(c)}</main><div id="painel">${estado.detalhe ? V.painelLinha(c, estado.detalhe) : ''}</div>`;
@@ -151,25 +183,45 @@ async function aoEscolherPlano(arquivo) {
     const abas = lerPlanilha(await arquivo.arrayBuffer());
     const plano = lerPlano(abas, { arquivo: arquivo.name });
     if (!plano.linhas.length) { toast('Nenhuma aba no formato do plano Ampla (tabela PLANO DE MÍDIA com “Investimento Plataforma R$”).'); return; }
-    const existente = estado.db.clientes[plano.clienteId];
-    if (existente) {
-      estado.pendente = { tipo: 'plano', plano };
-      abrirDialogo(V.dialogoDiff(diffPlanos(planoAtivo(existente), plano), arquivo.name));
-    } else {
-      estado.db.clientes[plano.clienteId] = armazenamento.novoWorkspace(plano);
-      estado.db.clienteAtivo = plano.clienteId;
-      persistir();
-      estado.aba = 'plano';
-      render();
-      toast(`Plano importado: ${plano.linhas.length} linhas em ${plano.flights.length} flight(s).`);
-    }
+    // o nome do cliente na planilha nem sempre é padronizado: quem sobe escolhe o cliente
+    estado.pendente = { tipo: 'cliente-plano', plano };
+    abrirDialogo(V.dialogoClienteDoPlano(opcoesDeCliente(plano.cliente, Object.values(estado.db.clientes), nomesAuto()), plano));
   } catch (e) { console.error(e); toast(`Erro ao ler o plano: ${e.message}`); }
 }
 
+function confirmarClienteDoPlano() {
+  const lido = estado.pendente?.plano;
+  if (!lido) return fecharDialogo();
+  const escolha = $('#dlg select[name="cliente-plano"]')?.value || 'planilha';
+  const nomeNovo = $('#dlg input[name="nome-novo"]')?.value || '';
+  const r = aplicarEscolhaDeCliente(lido, escolha, { workspaces: estado.db.clientes, nomeNovo });
+  if (r.erro) return toast(r.erro);
+  fecharDialogo();
+  receberPlano(r.plano, r.fontesAuto);
+}
+
+function receberPlano(plano, fontesAuto) {
+  const existente = estado.db.clientes[plano.clienteId];
+  if (existente) {
+    estado.pendente = { tipo: 'plano', plano, fontesAuto };
+    abrirDialogo(V.dialogoDiff(diffPlanos(planoAtivo(existente), plano), plano.arquivo));
+    return;
+  }
+  const w = armazenamento.novoWorkspace(plano);
+  if (fontesAuto) w.fontesAuto = fontesAuto;
+  estado.db.clientes[plano.clienteId] = w;
+  estado.db.clienteAtivo = plano.clienteId;
+  persistir();
+  estado.aba = 'plano';
+  render();
+  toast(`Plano de ${plano.cliente} importado: ${plano.linhas.length} linhas em ${plano.flights.length} flight(s).`);
+}
+
 function confirmarPlano() {
-  const { plano } = estado.pendente || {};
+  const { plano, fontesAuto } = estado.pendente || {};
   const w = plano && estado.db.clientes[plano.clienteId];
   if (!w) return fecharDialogo();
+  if (fontesAuto) w.fontesAuto = fontesAuto;
   // remapeia vínculos/decisões/justificativas de linhas que continuam (chave estável)
   const chave = (l) => `${l.aba}|${l.produto}|${normalizar(l.codigoRaw)}|${l.praca}`;
   const novoPorChave = new Map(plano.linhas.map((l) => [chave(l), l.id]));
@@ -267,14 +319,15 @@ function acao(nome, el) {
     case 'abrir-demo': return abrirDemo();
     case 'gerar-mock': return gerarMock();
     case 'confirmar-plano': return confirmarPlano();
+    case 'confirmar-cliente-plano': return confirmarClienteDoPlano();
     case 'confirmar-realizado': return confirmarRealizado();
     case 'copiar-acoes': return copiar(textoAcoesAbertas());
     case 'aceitar-altas': {
       const r = aplicarSugestoes(w.vinculos, ctxAtual.sugestoes, 'alta');
       w.vinculos = r.vinculos; persistir(); render(); return toast(`${r.aplicadas} vínculo(s) aceito(s).`);
     }
-    case 'exportar-realizado': return baixar(`realizado_${w.clienteId}.csv`, paraCSV(w.realizado), 'text/csv');
-    case 'limpar-realizado': if (confirm('Apagar todo o realizado deste cliente? Vínculos e decisões ficam.')) { w.realizado = []; persistir(); render(); } return;
+    case 'exportar-realizado': return baixar(`realizado_${w.clienteId}.csv`, paraCSV(efetivo(w).realizado), 'text/csv');
+    case 'limpar-realizado': if (confirm('Apagar o realizado que veio por upload deste cliente? O gasto da base automática continua; vínculos e decisões ficam.')) { w.realizado = []; persistir(); render(); } return;
     case 'exportar-workspace': return baixar(`workspace_${w.clienteId}_${estado.ref}.json`, armazenamento.exportarJSON(estado.db, w.clienteId), 'application/json');
     case 'limpar-filtros-painel': estado.filtroPainel = { ...FILTRO_PAINEL_VAZIO }; salvarFiltroPainel(); return render();
     case 'adicionar-pessoa': estado.db.equipe.pessoas.push({ nome: '', email: '', lider: null }); persistir(); return render();
@@ -310,7 +363,7 @@ document.addEventListener('click', (ev) => {
   const t = ev.target;
   const abrir = t.closest('[data-abrir-cliente]');
   if (abrir) return abrirCliente(abrir.dataset.abrirCliente, abrir.dataset.plataforma || '');
-  const el = t.closest('[data-copiar-aviso],[data-remover-pessoa],[data-aba],[data-acao],[data-detalhe],[data-fechar-painel],[data-decidir],[data-copiar],[data-aceitar-sugestao],[data-editar-vinculo],[data-desvincular],[data-salvar-vinculo],[data-fechar-dialogo],[data-salvar-justificativa],[data-salvar-nota]');
+  const el = t.closest('[data-copiar-aviso],[data-remover-pessoa],[data-aba],[data-acao],[data-detalhe],[data-fechar-painel],[data-decidir],[data-copiar],[data-aceitar-sugestao],[data-editar-vinculo],[data-desvincular],[data-salvar-vinculo],[data-fechar-dialogo],[data-salvar-justificativa],[data-salvar-nota],[data-trocar-fontes],[data-salvar-fontes],[data-fontes-padrao]');
   if (!el) return;
   const d = el.dataset;
   const w = ws();
@@ -344,6 +397,19 @@ document.addEventListener('click', (ev) => {
     persistir(); fecharDialogo(); return render();
   }
   if (el.hasAttribute('data-fechar-dialogo')) { ev.preventDefault(); return fecharDialogo(); }
+  if (d.trocarFontes) {
+    const alvo = estado.db.clientes[d.trocarFontes];
+    if (alvo && estado.auto) abrirDialogo(V.dialogoFontes(alvo, infoAuto().resumoAuto, fontesDe(alvo)));
+    return;
+  }
+  if (d.salvarFontes || d.fontesPadrao) {
+    const alvo = estado.db.clientes[d.salvarFontes || d.fontesPadrao];
+    if (!alvo) return fecharDialogo();
+    if (d.fontesPadrao) delete alvo.fontesAuto;
+    else alvo.fontesAuto = [...$('#dlg').querySelectorAll('input[name="fonte"]:checked')].map((i) => i.value);
+    persistir(); fecharDialogo(); render();
+    return toast(`Base de custo de ${alvo.cliente}: ${fontesDe(alvo).nomes.join(' + ') || 'nenhuma'}.`);
+  }
   if (d.salvarJustificativa) {
     const v = $(`textarea[data-justificativa="${CSS.escape(d.salvarJustificativa)}"]`).value.trim();
     if (v) w.justificativas[d.salvarJustificativa] = v; else delete w.justificativas[d.salvarJustificativa];
@@ -407,6 +473,7 @@ document.addEventListener('change', (ev) => {
     else p.nome = el.value.trim();
     persistir(); return render();
   }
+  if (el.dataset.clientePlano !== undefined) { const n = $('#dlg [data-nome-novo]'); if (n) n.hidden = el.value !== 'novo'; return; }
   if (el.dataset.filtro !== undefined) { estado.filtros[el.dataset.filtro] = el.value; return render(); }
   if (el.dataset.filtroAlerta !== undefined) { estado.filtroAlertas[el.dataset.filtroAlerta] = el.value; return render(); }
   switch (el.dataset.acaoChange) {
@@ -449,10 +516,28 @@ document.addEventListener('keydown', (ev) => {
 });
 
 render();
+carregarAuto();
+
+/** Lê dados/realizado-auto.js (gerado pelo sincronizar.py), se existir ao lado da página.
+ *  Sem o arquivo, o monitor segue só com o upload manual. */
+function carregarAuto() {
+  const pronto = () => {
+    estado.auto = lerPacoteAuto(globalThis.AMPLA_REALIZADO_AUTO);
+    estado.autoLido = true;
+    render();
+  };
+  if (globalThis.AMPLA_REALIZADO_AUTO) return pronto();
+  const s = document.createElement('script');
+  s.src = 'dados/realizado-auto.js';
+  s.charset = 'utf-8';
+  s.onload = pronto;
+  s.onerror = pronto;
+  document.head.appendChild(s);
+}
 
 // Link do aviso no chat: #cliente=…&plataforma=… abre direto a conta.
 const doLink = new URLSearchParams(location.hash.slice(1));
 if (doLink.get('cliente')) abrirCliente(doLink.get('cliente'), doLink.get('plataforma') || '');
 
 // exposto para depuração no console
-globalThis.monitorPacing = { estado, calcular, chaveEntidade, rotuloLinha, brl };
+globalThis.monitorPacing = { estado, calcular, efetivo, chaveEntidade, rotuloLinha, brl };
