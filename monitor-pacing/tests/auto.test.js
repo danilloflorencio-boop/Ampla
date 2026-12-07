@@ -76,6 +76,10 @@ test('resumo da base de custo por nome', () => {
   const [damas, pitu] = resumoPacote(lerPacoteAuto(PACOTE));
   assert.deepEqual(damas, { nome: 'Colegio Damas', registros: 2, gasto: 22049, inicio: '2026-12-05', fim: '2026-12-06', plataformas: ['GOOGLE ADS'] });
   assert.equal(pitu.nome, 'Pitu');
+  // com mês: só o gasto do mês; nome sem gasto no mês sai da lista
+  const dez = resumoPacote(lerPacoteAuto(PACOTE), '2026-12');
+  assert.equal(dez.find((r) => r.nome === 'Colegio Damas').gasto, 22049);
+  assert.deepEqual(resumoPacote(lerPacoteAuto(PACOTE), '2026-11'), []);
 });
 
 test('situação da atualização automática: em dia, velha e ausente', () => {

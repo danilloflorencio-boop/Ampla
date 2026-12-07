@@ -4,6 +4,7 @@ import { rotuloLinha, rotuloCurto } from '../core/plano.js';
 import { configPlataforma } from '../config/config.js';
 import { agregar } from '../core/pacing.js';
 import { agruparPorCliente, podeGerirEquipe, foraDaMargem, termometro } from '../core/painel.js';
+import { rotuloMes, tocaMes } from '../core/mes.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CONFIANCA = { alta: 'alta', media: 'média', baixa: 'baixa' };
@@ -36,6 +37,15 @@ export function seloAuto(sit) {
   return `<div class="frescor ${classe}" title="${esc(dica)}"><i></i>${esc(sit.texto)}</div>`;
 }
 
+/** Filtro de mês: mostra as linhas que tocam o mês e o gasto dentro dele. O ritmo segue a linha inteira. */
+export function seletorMes(ctx) {
+  const meses = ctx.meses || [];
+  const atual = ctx.mes || '';
+  const lista = atual && !meses.includes(atual) ? [atual, ...meses] : meses;
+  return `<label class="campo" title="Filtra as linhas cujo período toca o mês e mostra o gasto do mês. O ritmo de cada linha continua calculado pelo período inteiro dela.">Mês
+    <select data-acao-change="trocar-mes"><option value="">Todos os meses</option>${lista.map((m) => `<option value="${esc(m)}" ${m === atual ? 'selected' : ''}>${esc(rotuloMes(m))}</option>`).join('')}</select></label>`;
+}
+
 export function telaVazia(sit) {
   return `<header class="topo"><div class="topo-linha"><div class="marca-app"><h1>Monitor de pacing</h1><span>Ampla · mídia</span></div>${seloAuto(sit)}</div></header>
   <main><section class="vazio">
@@ -65,6 +75,7 @@ export function topo(ctx, painel) {
     <div class="topo-linha">
       <div class="marca-app"><h1>Monitor de pacing</h1><span>Ampla · mídia</span></div>
       ${seloAuto(ctx.situacaoAuto)}
+      ${seletorMes(ctx)}
       <label class="campo">Data de referência <input type="date" value="${esc(ref)}" data-acao-change="trocar-ref"></label>
       ${doCliente ? `<div class="frescor ${velho ? 'velho' : ''}" title="Data da extração mais recente do realizado deste cliente"><i></i>${ext ? `Dados extraídos em ${esc(ext.replace('T', ' ').slice(0, 16))}` : ws?.realizado?.length ? 'Sem data de extração' : 'Sem realizado carregado'}</div>` : ''}
       <label class="campo">Você é
@@ -160,7 +171,7 @@ export function telaPainel(p, estado, db) {
   const linhaConta = (c) => `<tr class="q-conta ${c.fora.length ? 'q-com-aviso' : ''}">
       <td class="q-nome"><div class="q-nome-linha"><div><span class="q-plat">${esc(c.plataformaNome)}</span>${c.contas.length ? `<span class="q-sub">${esc(c.contas.join(', '))}</span>` : ''}</div>${botao(c.clienteId, c.plataforma, `${c.cliente} · ${c.plataformaNome}`)}</div></td>
       <td class="q-analista">${esc(nomeDe(equipe, c.analista) || '—')}</td>
-      <td class="num">${brl(c.investimento)}</td><td class="num">${brl(c.planejadoAteOntem)}</td><td class="num">${brl(c.gasto)}</td>
+      <td class="num">${brl(c.investimento)}</td><td class="num">${brl(c.planejadoAteOntem)}</td><td class="num">${brl(c.gasto)}</td>${p.mes ? `<td class="num">${brl(c.gastoMes)}</td>` : ''}
       <td class="num q-indice">${c.indice === null ? '—' : decimal(c.indice)}</td>
       <td class="num q-osc ${c.oscilacao > 0 ? 'sobe' : c.oscilacao < 0 ? 'desce' : ''}">${c.oscilacao === null ? '—' : `${c.oscilacao >= 0 ? '▲' : '▼'} ${pp(c.oscilacao)}`}</td>
       <td>${barraDesvio(c.desvio, margem)}</td>
@@ -171,7 +182,7 @@ export function telaPainel(p, estado, db) {
   const linhas = grupos.map((g) => {
     const t = g.total;
     return `<tr class="q-cliente"><td class="q-nome"><div class="q-nome-linha"><div><span class="q-cliente-nome">${esc(g.cliente)}</span><span class="q-sub">${esc(g.analistas.map((e) => nomeDe(equipe, e) || e).join(', ') || 'sem analista')} · ${g.contas.length} conta(s)</span></div>${botao(g.clienteId, '', g.cliente)}</div></td><td></td>
-      <td class="num">${brl(t.investimento)}</td><td class="num">${brl(t.planejadoAteOntem)}</td><td class="num">${brl(t.gasto)}</td>
+      <td class="num">${brl(t.investimento)}</td><td class="num">${brl(t.planejadoAteOntem)}</td><td class="num">${brl(t.gasto)}</td>${p.mes ? `<td class="num">${brl(t.gastoMes)}</td>` : ''}
       <td class="num q-indice">${t.indice === null ? '—' : decimal(t.indice)}</td><td></td><td>${barraDesvio(t.desvio, margem)}</td><td class="num">${brl(t.projecaoFim)}</td><td></td>
       <td>${t.sentido ? `<span class="q-status q-${t.sentido}"><b aria-hidden="true">${SENTIDO[t.sentido].seta}</b>${SENTIDO[t.sentido].rotulo}</span>` : ''}</td></tr>
       ${g.contas.map(linhaConta).join('')}`;
@@ -180,7 +191,7 @@ export function telaPainel(p, estado, db) {
   return `<section class="quadro" aria-labelledby="t-quadro">
     <div class="quadro-cabeca">
       <div><h2 id="t-quadro">Painel de pacing</h2>
-        <p>Todas as contas, só pacing. Valores das linhas em veiculação, com dados até ${dataCurta(addDias(p.ref, -1))}. Margem de ±${pct(margem, 0)}; o chat avisa quando uma linha sai dela a ${p.cfg.avisos.diasParaFim} dias ou menos do fim.</p></div>
+        <p>Todas as contas, só pacing. Valores das linhas em veiculação${p.mes ? ` que passam por ${esc(rotuloMes(p.mes))}` : ''}, com dados até ${dataCurta(addDias(p.ref, -1))}. O ritmo considera o período inteiro de cada linha.${p.mes ? ' “No mês” é o gasto só dentro do mês.' : ''} Margem de ±${pct(margem, 0)}; o chat avisa quando uma linha sai dela a ${p.cfg.avisos.diasParaFim} dias ou menos do fim.</p></div>
       <div class="quadro-relogio"><span>Referência</span><b>${dataBR(p.ref)}</b></div>
     </div>
     ${ticker ? `<div class="ticker" aria-label="Contas ordenadas pelo maior desvio"><div class="ticker-trilho">${ticker}<span aria-hidden="true" class="ticker-copia">${ticker}</span></div></div>` : ''}
@@ -202,9 +213,9 @@ export function telaPainel(p, estado, db) {
       ${temFiltro ? '<button class="btn btn-mini q-limpar" data-acao="limpar-filtros-painel">Limpar filtros</button>' : ''}
     </div>
     ${grupos.length ? `<div class="rolagem"><table class="quadro-tabela">
-      <thead><tr><th>Cliente · conta</th><th>Analista</th><th class="num">Investimento</th><th class="num">Previsto até ontem</th><th class="num">Usado</th><th class="num">Índice</th><th class="num">Osc. dia</th><th>Desvio</th><th class="num">Projeção</th><th class="num">Fim</th><th>Status</th></tr></thead>
+      <thead><tr><th>Cliente · conta</th><th>Analista</th><th class="num">Investimento</th><th class="num">Previsto até ontem</th><th class="num">Usado</th>${p.mes ? `<th class="num" title="Gasto dentro de ${esc(rotuloMes(p.mes))}, até ontem">No mês</th>` : ''}<th class="num">Índice</th><th class="num">Osc. dia</th><th>Desvio</th><th class="num">Projeção</th><th class="num">Fim</th><th>Status</th></tr></thead>
       <tbody>${linhas}</tbody></table></div>` : `<p class="quadro-vazio">Nenhuma conta com esses filtros.${pessoas.length ? '' : ' Cadastre a equipe em “Equipe e avisos” para filtrar por analista.'}</p>`}
-    <p class="quadro-nota">Índice = usado ÷ previsto até ontem (1,00 = no ritmo). Osc. dia = variação do índice em relação ao dia anterior. O botão “Visão geral” abre o cliente ou a conta.</p>
+    <p class="quadro-nota">Índice = usado ÷ previsto até ontem (1,00 = no ritmo), sempre pelo período inteiro da linha.${p.mes ? ` No mês = gasto só em ${esc(rotuloMes(p.mes))}.` : ''} Osc. dia = variação do índice em relação ao dia anterior. O botão “Visão geral” abre o cliente ou a conta.</p>
   </section>`;
 }
 
@@ -313,7 +324,7 @@ export function visaoGeral(ctx, { detalhes = true } = {}) {
   const seletor = `<label class="campo">Plataforma<select data-filtro="plataforma"><option value="">Todas</option>${opcoes.plataformas.map((o) => `<option value="${esc(o.v)}" ${o.v === plat ? 'selected' : ''}>${esc(configPlataforma(o.v).nome)}</option>`).join('')}</select></label>`;
   const topo = `<div class="vg-topo">
       <button class="btn" data-aba="painel"><span aria-hidden="true">←</span> Voltar ao painel</button>
-      <div class="vg-titulo"><h2>${esc(ws.cliente)}</h2><p>${plat ? esc(configPlataforma(plat).nome) : 'Todas as plataformas'} · linhas em veiculação · dados até ${dataCurta(addDias(ref, -1))}</p></div>
+      <div class="vg-titulo"><h2>${esc(ws.cliente)}</h2><p>${plat ? esc(configPlataforma(plat).nome) : 'Todas as plataformas'} · linhas em veiculação${filtros.mes ? ` em ${esc(rotuloMes(filtros.mes))}` : ''} · dados até ${dataCurta(addDias(ref, -1))}</p></div>
       ${seletor}
     </div>`;
   if (!ativas.length) {
@@ -324,20 +335,21 @@ export function visaoGeral(ctx, { detalhes = true } = {}) {
       <td class="nome">${esc(rotuloCurto(m.linha) || rotuloLinha(m.linha))}<span class="vg-sub">${esc(configPlataforma(m.linha.plataforma).nome)}</span></td>
       <td>${dataCurta(m.linha.fim)}<span class="vg-sub">${m.diasRestantes === 1 ? 'acaba hoje' : `faltam ${m.diasRestantes} d`}</span></td>
       <td class="num">${brl(m.gasto)}<span class="vg-sub">de ${brl(m.planejadoAteOntem)}</span></td>
+      ${filtros.mes ? `<td class="num">${brl(ctx.gastoMes?.get(m.linhaId) || 0)}</td>` : ''}
       <td class="num forte">${m.indice === null ? '—' : decimal(m.indice)}</td>
       <td>${chip(m.status)}${foraDaMargem(m, cfg) ? '<span class="vg-aviso">Aviso no chat</span>' : ''}</td>
       ${detalhes ? `<td><button class="btn btn-mini" data-detalhe="${esc(m.linhaId)}">Detalhes</button></td>` : ''}</tr>`).join('');
   return `<section class="vg">${topo}
     <dl class="vg-cartoes">
       <div><dt>Investimento</dt><dd>${brl(t.investimento)}</dd><small>${ativas.length} linha(s) em veiculação</small></div>
-      <div><dt>Usado até ontem</dt><dd>${brl(t.gasto)}</dd><small>previsto: ${brl(t.planejadoAteOntem)}</small></div>
+      <div><dt>Usado até ontem</dt><dd>${brl(t.gasto)}</dd><small>previsto: ${brl(t.planejadoAteOntem)}${filtros.mes ? ` · em ${esc(rotuloMes(filtros.mes).split(' ')[0])}: ${brl(ativas.reduce((s, m) => s + (ctx.gastoMes?.get(m.linhaId) || 0), 0))}` : ''}</small></div>
       <div class="vg-termo">${termometroHtml(termometro(t, cfg), { titulo: 'Termômetro', ate: dataCurta(addDias(ref, -1)) })}</div>
       <div><dt>Projeção até o fim</dt><dd>${brl(t.projecaoFim)}</dd><small>${projDesvio === null ? '' : `${projDesvio >= 0 ? '+' : '−'}${pct(Math.abs(projDesvio), 0)} do investimento`}</small></div>
     </dl>
     <section class="bloco">${regua(t, { grande: true, tolerancia: cfg.avisos.margem })}</section>
     <section class="bloco"><h2>Verba acumulada</h2><p class="sub">Linha tracejada: o previsto. Linha cheia: o usado. Pontilhada: para onde vai no ritmo atual. Faixa verde: ±${pct(cfg.avisos.margem, 0)}.</p><div class="grafico"><canvas id="g-geral-acum"></canvas></div></section>
     <section class="bloco"><h2>Linhas em veiculação</h2>
-      <div class="rolagem"><table class="dados"><thead><tr><th>Linha</th><th>Fim</th><th class="num">Usado / previsto</th><th class="num">Índice</th><th>Status</th>${detalhes ? '<th></th>' : ''}</tr></thead><tbody>${linhas}</tbody></table></div>
+      <div class="rolagem"><table class="dados"><thead><tr><th>Linha</th><th>Fim</th><th class="num">Usado / previsto</th>${filtros.mes ? '<th class="num">No mês</th>' : ''}<th class="num">Índice</th><th>Status</th>${detalhes ? '<th></th>' : ''}</tr></thead><tbody>${linhas}</tbody></table></div>
     </section>
   </section>`;
 }
@@ -437,6 +449,8 @@ export function telaPlano(ctx) {
   const { plano, ws } = ctx;
   const sev = { critico: 0, atencao: 1, info: 2 };
   const avisos = [...plano.avisos].sort((a, b) => sev[a.severidade] - sev[b.severidade]);
+  const mes = ctx.filtros?.mes || '';
+  const flights = plano.flights.filter((f) => tocaMes(f.inicioEfetivo || f.inicio, f.fimEfetivo || f.fim, mes));
   const regs = ws.realizado;
   const periodo = regs.length ? `${dataBR(regs[0].data)} a ${dataBR(regs.at(-1).data)}` : '—';
   const plats = [...new Set(regs.map((r) => r.plataforma))].join(', ') || '—';
@@ -444,7 +458,8 @@ export function telaPlano(ctx) {
     <section class="bloco"><h2>Plano de mídia</h2>
       <p class="sub">${esc(plano.arquivo || '')}${plano.versao ? ` · ${esc(plano.versao)}` : ''} · importado em ${esc(plano.importadoEm.slice(0, 16).replace('T', ' '))}</p>
       <div class="rolagem"><table class="dados"><thead><tr><th>Aba (flight)</th><th>Período do cabeçalho</th><th>Período das linhas</th><th class="num">Linhas</th><th class="num">Investimento plataforma</th></tr></thead>
-      <tbody>${plano.flights.map((f) => `<tr><td>${esc(f.aba)}</td><td>${dataCurta(f.inicio)} a ${dataCurta(f.fim)}</td><td>${dataCurta(f.inicioEfetivo)} a ${dataCurta(f.fimEfetivo)}</td><td class="num">${f.linhaIds.length}</td><td class="num">${brl(f.investimento)}</td></tr>`).join('')}</tbody></table></div>
+      <tbody>${flights.map((f) => `<tr><td>${esc(f.aba)}</td><td>${dataCurta(f.inicio)} a ${dataCurta(f.fim)}</td><td>${dataCurta(f.inicioEfetivo)} a ${dataCurta(f.fimEfetivo)}</td><td class="num">${f.linhaIds.length}</td><td class="num">${brl(f.investimento)}</td></tr>`).join('')}</tbody></table></div>
+      ${mes ? `<p class="dica">Flights que passam por ${esc(rotuloMes(mes))}: ${flights.length} de ${plano.flights.length}. Para ver todos, escolha “Todos os meses”.</p>` : ''}
       <p class="dica">Valor monitorado: coluna “Investimento Plataforma R$” de cada linha. Os totais e o resumo da planilha servem só de conferência.</p>
       <div class="acoes-topo"><button class="btn btn-mini" data-acao="importar-plano">Importar nova versão</button></div>
     </section>
@@ -557,14 +572,17 @@ function blocoBaseDeCusto(ctx) {
 export function telaPlanos(ctx) {
   const { db } = ctx;
   const lista = Object.values(db.clientes).sort((a, b) => a.cliente.localeCompare(b.cliente, 'pt-BR'));
-  const resumo = new Map((ctx.resumoAuto || []).map((r) => [r.nome, r]));
-  const ligados = new Set(lista.flatMap((w) => ctx.fontesPorCliente[w.clienteId]?.nomes || []));
-  const semPlano = (ctx.resumoAuto || []).filter((r) => !ligados.has(r.nome));
+  const mes = ctx.mes || '';
+  const doMes = ctx.resumoAutoMes || ctx.resumoAuto || [];
+  const resumo = new Map(doMes.map((r) => [r.nome, r]));
+  // "sem plano" no mês: gasto na base no mês e nenhum cliente com linha do plano nesse mês ligado a ele
+  const ligados = new Set(lista.filter((w) => !mes || ctx.linhasNoMes?.[w.clienteId]).flatMap((w) => ctx.fontesPorCliente[w.clienteId]?.nomes || []));
+  const semPlano = doMes.filter((r) => !ligados.has(r.nome));
   return `<section class="bloco">
     <h2>Planos de mídia</h2>
     <p class="sub">Suba aqui o plano de mídia (.xlsx no formato Ampla) de cada cliente. Ao subir, escolha o cliente na lista: um nome fora do padrão na planilha fica ligado ao cliente certo e ao gasto da base de custo.</p>
     <div class="acoes-topo" style="margin-bottom:14px"><button class="btn btn-primario" data-acao="importar-plano">Subir plano de mídia (.xlsx)</button></div>
-    <div class="rolagem"><table class="dados"><thead><tr><th>Cliente no monitor</th><th>Nome na planilha</th><th>Plano</th><th>Importado em</th><th>Base de custo</th><th class="num">Gasto na base</th><th></th></tr></thead>
+    <div class="rolagem"><table class="dados"><thead><tr><th>Cliente no monitor</th><th>Nome na planilha</th><th>Plano</th><th>Importado em</th>${mes ? '<th class="num">Linhas no mês</th>' : ''}<th>Base de custo</th><th class="num">${mes ? `Gasto em ${esc(rotuloMes(mes).split(' ')[0])}` : 'Gasto na base'}</th><th></th></tr></thead>
     <tbody>${lista.map((w) => {
       const p = w.planos.find((x) => x.id === w.planoAtivo) || w.planos[0];
       const f = ctx.fontesPorCliente[w.clienteId];
@@ -573,14 +591,15 @@ export function telaPlanos(ctx) {
         <td>${esc(p?.clienteNaPlanilha || p?.cliente || '')}</td>
         <td>${esc(p?.arquivo || '')}${p?.versao ? ` · ${esc(p.versao)}` : ''}</td>
         <td>${esc((p?.importadoEm || '').slice(0, 10).split('-').reverse().join('/'))}</td>
+        ${mes ? `<td class="num">${ctx.linhasNoMes?.[w.clienteId] || '<span class="mudo">0</span>'}</td>` : ''}
         <td class="nome">${textoFontes(f)}</td>
         <td class="num">${f?.nomes.length ? brl(gasto) : '—'}</td>
         <td>${ctx.auto ? `<button class="btn btn-leve btn-mini" data-trocar-fontes="${esc(w.clienteId)}">Trocar base</button>` : ''}</td></tr>`;
-    }).join('') || '<tr><td colspan="7" class="mudo">Nenhum plano neste navegador ainda.</td></tr>'}</tbody></table></div>
+    }).join('') || '<tr><td colspan="8" class="mudo">Nenhum plano neste navegador ainda.</td></tr>'}</tbody></table></div>
     <p class="dica">Por enquanto os planos ficam guardados neste navegador. Para outra pessoa ver, use “Exportar workspace” em Plano e dados, até o monitor ter armazenamento compartilhado.</p>
   </section>
-  ${ctx.auto ? `<section class="bloco" style="margin-top:20px"><h2>Clientes da base de custo sem plano (${semPlano.length})</h2>
-    <p class="sub">Têm gasto na base de custo, mas nenhum plano ligado neste navegador.</p>
+  ${ctx.auto ? `<section class="bloco" style="margin-top:20px"><h2>Clientes da base de custo sem plano${mes ? ` em ${esc(rotuloMes(mes))}` : ''} (${semPlano.length})</h2>
+    <p class="sub">${mes ? `Gastaram em ${esc(rotuloMes(mes))}, mas não têm plano com linha nesse mês neste navegador.` : 'Têm gasto na base de custo, mas nenhum plano ligado neste navegador.'}</p>
     <div class="rolagem"><table class="dados"><thead><tr><th>Nome na base</th><th>Plataformas</th><th>Período</th><th class="num">Gasto</th></tr></thead>
     <tbody>${semPlano.map((r) => `<tr><td>${esc(r.nome)}</td><td>${esc(r.plataformas.join(', '))}</td><td>${dataAno(r.inicio)} a ${dataAno(r.fim)}</td><td class="num">${brl(r.gasto)}</td></tr>`).join('') || '<tr><td colspan="4" class="mudo">Todos ligados.</td></tr>'}</tbody></table></div>
   </section>` : ''}`;

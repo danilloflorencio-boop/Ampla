@@ -51,7 +51,7 @@ monitor-pacing/
     config/                parâmetros e textos editáveis pelo time de mídia
     ui/                    telas: HTML em string, CSS e eventos
     demo/                  dados de demonstração e cenários da página de teste
-  tests/                   node --test (62 testes)
+  tests/                   node --test (67 testes)
   tools/                   build, avisos em linha de comando, geração da demo e da fixture
   fixtures/                plano SEBRAE PE REV3 (.xlsx reconstruído) e realizado de exemplo (.csv)
   docs/                    contrato de dados, nomenclatura, regras, avisos e este mapa
@@ -72,6 +72,7 @@ monitor-pacing/
 | `avisos.js` | Mensagens do Google Chat | `montarAvisos`, `textoLinha`, `linkDaConta` |
 | `mock.js` | Realizado de demonstração, determinístico | `gerarRealizadoMock` |
 | `auto.js` | Base de custo automática (`dados/realizado-auto.js`): lê o pacote, liga ao cliente e mescla o gasto | `lerPacoteAuto`, `fontesDoCliente`, `realizadoComAuto`, `resumoPacote`, `situacaoAuto` |
+| `mes.js` | Filtro de mês: linhas que tocam o mês e gasto dentro dele (o ritmo segue a linha inteira) | `tocaMes`, `gastoNoMes`, `mesesDosPlanos`, `rotuloMes` |
 | `clientes.js` | Cliente do plano no upload: opções da caixa de seleção e aplicação da escolha | `opcoesDeCliente`, `aplicarEscolhaDeCliente`, `chaveNome` |
 
 ### Configuração (`src/config`)
@@ -183,6 +184,7 @@ de hoje − de ontem), `desvio`, `sentido` (acima, abaixo, no ritmo), `projecaoF
 |---|---|---|
 | Valor monitorado | Coluna "Investimento Plataforma R$"; a cascata e os totais da planilha são só conferência | `plano.js` |
 | Dia de referência | Parcial: não entra em gasto acumulado, médias nem projeções | `pacing.js` |
+| Mês | Só filtro: mostra as linhas cujo período toca o mês e o gasto dentro dele (“No mês”). O ritmo, os alertas e os avisos seguem o período inteiro de cada linha, que pode atravessar meses | `mes.js` |
 | Status da linha | No ritmo até ±10%; atenção até ±20%; crítico acima | `config.status` |
 | Aviso no chat | Linha em veiculação, fora de ±10% e a 10 dias ou menos do fim, com dado em dia | `foraDaMargem`, `config.avisos` |
 | Dado desatualizado | Falta o dia anterior a ontem ou extração com mais de 36 horas: sem aviso e fora do termômetro geral | `frescorDosDados` |
@@ -247,7 +249,7 @@ abre para a liderança. Sem login, esse bloqueio evita engano, mas não é contr
 
 | Comando | Faz |
 |---|---|
-| `npm test` | Roda os 62 testes do núcleo e dos cenários |
+| `npm test` | Roda os 67 testes do núcleo e dos cenários |
 | `npm run build` | Gera `dist/monitor-pacing.html` e `dist/teste-painel.html` |
 | `npm run dev` | Servidor local na porta 5173 |
 | `node tools/avisos.mjs workspace.json [--ref AAAA-MM-DD] [--link URL]` | Avisos do dia em JSON, para o Operações Bot |
@@ -268,6 +270,7 @@ O workflow `.github/workflows/monitor-pacing.yml` roda testes e build a cada mud
 | `regras.test.js` | Alertas esperados e "toda recomendação é executável" |
 | `painel.test.js` | Contas, margem, termômetro, ajuste diário ou total, avisos, liderança, responsável por conta, dado desatualizado |
 | `auto.test.js` | Base de custo automática: pacote, ligação do cliente, mescla sem duplicar, início do plano, selo de atualização |
+| `mes.test.js` | Filtro de mês: limites, campanha que atravessa meses, gasto no mês, painel e visão do cliente |
 | `clientes.test.js` | Caixa de seleção do cliente ao subir o plano |
 | `cenarios.test.js` | Cada caso do roteiro da página de teste; cenário "tudo no ritmo" sem nenhum aviso |
 

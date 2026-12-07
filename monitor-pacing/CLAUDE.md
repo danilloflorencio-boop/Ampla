@@ -20,6 +20,8 @@ da tabela = uma veiculação). Somente leitura nas plataformas e sem IA no núcl
 - **Datas como string ISO `AAAA-MM-DD`**, fuso America/Sao_Paulo. Contagem de dias **inclusiva**
   (02/09 → 22/09 = 21 dias, igual à planilha).
 - **O dia de referência é parcial**: não entra em gasto acumulado, médias nem projeções.
+- **Mês é só filtro** (`mes.js`): escolhe as linhas que tocam o mês e mostra o gasto do mês. O ritmo segue
+  o período inteiro de cada linha (a campanha pode atravessar meses). Decisão do time de mídia, dez/2026.
 - **A coluna "Investimento Plataforma R$" é a fonte da verdade.** A cascata (÷98%, −20%, −12,15%) é
   só conferência (aviso V10). Os totais e o "Resumo por plataforma" da planilha também.
 - **`src/core` não toca no DOM.** Toda lógica nova entra no núcleo com teste; a UI só renderiza.

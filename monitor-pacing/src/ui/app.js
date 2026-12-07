@@ -10,8 +10,9 @@ import { gerarRealizadoMock } from '../core/mock.js';
 import { montarPainel, filtrarPainel, podeGerirEquipe, ehLideranca, planoAtivo } from '../core/painel.js';
 import { montarAvisos } from '../core/avisos.js';
 import { configDoCliente } from '../config/config.js';
-import { lerPacoteAuto, realizadoComAuto, fontesDoCliente, resumoPacote, situacaoAuto } from '../core/auto.js';
+import { lerPacoteAuto, realizadoComAuto, fontesDoCliente, resumoPacote, situacaoAuto, inicioDoPlano } from '../core/auto.js';
 import { opcoesDeCliente, aplicarEscolhaDeCliente } from '../core/clientes.js';
+import { mesDe, mesesDosPlanos, tocaMes } from '../core/mes.js';
 import * as armazenamento from './storage.js';
 import * as V from './views.js';
 import { graficoAcumulado, graficoDiario, destruirGraficos } from './charts.js';
@@ -24,6 +25,7 @@ const db0 = armazenamento.carregar();
 const estado = {
   db: db0,
   ref: hojeSP(),
+  mes: mesDe(hojeSP()), // filtro de mês ('AAAA-MM'; vazio = todos). Só filtra: o ritmo segue a linha inteira.
   aba: 'painel',
   // "Contas de" fica guardado: cada analista abre o painel já na própria carteira.
   filtroPainel: { ...FILTRO_PAINEL_VAZIO, ...(db0.preferencias.filtroPainel || {}) },
@@ -45,7 +47,8 @@ const nomesAuto = () => (estado.auto ? [...estado.auto.clientes.keys()] : []);
 const fontesDe = (w) => (estado.auto && w ? fontesDoCliente(w, nomesAuto()) : null);
 function efetivo(w) {
   if (!w || !estado.auto) return w;
-  const chave = `${estado.auto.geradoEm}|${JSON.stringify(w.fontesAuto ?? null)}|${w.cliente}`;
+  // o recorte depende do início do plano: trocar a versão do plano refaz a mescla
+  const chave = `${estado.auto.geradoEm}|${JSON.stringify(w.fontesAuto ?? null)}|${w.cliente}|${inicioDoPlano(w)}`;
   let m = memoAuto.get(w);
   if (!m || m.chave !== chave || m.base !== w.realizado) {
     m = { chave, base: w.realizado, regs: realizadoComAuto(w, estado.auto) };
@@ -53,15 +56,22 @@ function efetivo(w) {
   }
   return { ...w, realizado: m.regs };
 }
-let resumoMemo = { auto: null, lista: [] };
+let resumoMemo = { auto: null, mes: null, lista: [], doMes: [] };
 function infoAuto() {
-  if (resumoMemo.auto !== estado.auto) resumoMemo = { auto: estado.auto, lista: resumoPacote(estado.auto) };
+  if (resumoMemo.auto !== estado.auto || resumoMemo.mes !== estado.mes) {
+    resumoMemo = { auto: estado.auto, mes: estado.mes, lista: resumoPacote(estado.auto), doMes: resumoPacote(estado.auto, estado.mes) };
+  }
+  const planos = Object.values(estado.db.clientes).map(planoAtivo);
   const fontesPorCliente = Object.fromEntries(Object.values(estado.db.clientes).map((w) => [w.clienteId, fontesDe(w)]));
   return {
     auto: estado.auto,
     situacaoAuto: estado.autoLido ? situacaoAuto(estado.auto, new Date(), configDoCliente({}).regras.dadosDesatualizadosHoras) : null,
     resumoAuto: resumoMemo.lista,
+    resumoAutoMes: resumoMemo.doMes,
     fontesPorCliente,
+    mes: estado.mes,
+    meses: mesesDosPlanos(planos, estado.ref),
+    linhasNoMes: Object.fromEntries(Object.values(estado.db.clientes).map((w) => [w.clienteId, (planoAtivo(w)?.linhas || []).filter((l) => tocaMes(l.inicio, l.fim, estado.mes)).length])),
   };
 }
 
@@ -93,14 +103,14 @@ async function copiar(texto) {
 
 // ------------------------------------------------------------------ cálculo derivado
 function calcular() {
-  const c = contextoCliente(efetivo(ws()), estado.ref, estado.filtros);
+  const c = contextoCliente(efetivo(ws()), estado.ref, { ...estado.filtros, mes: estado.mes });
   return c && { ...c, db: estado.db, estado, ...infoAuto(), fontesAuto: fontesDe(ws()) };
 }
 
 /** Painel com todas as contas de todos os clientes deste navegador, e os avisos do dia. */
 function calcularPainel() {
   const cfg = configDoCliente({ avisos: { linkPainel: estado.db.preferencias.linkPainel || '' } });
-  const painel = montarPainel(Object.values(estado.db.clientes).map(efetivo), estado.ref);
+  const painel = montarPainel(Object.values(estado.db.clientes).map(efetivo), estado.ref, { mes: estado.mes });
   return {
     ...painel, cfg,
     filtradas: filtrarPainel(painel.contas, estado.filtroPainel, estado.db.equipe),
@@ -270,6 +280,7 @@ function confirmarRealizado() {
 
 function abrirDemo() {
   estado.ref = REF_DEMO;
+  estado.mes = mesDe(REF_DEMO);
   for (const { plano, realizado, analista } of montarDemo(REF_DEMO)) {
     plano.importadoEm = new Date().toISOString();
     const w = armazenamento.novoWorkspace(plano);
@@ -490,7 +501,9 @@ document.addEventListener('change', (ev) => {
       persistir(); return render();
     }
     case 'link-painel': estado.db.preferencias.linkPainel = el.value.trim(); persistir(); return render();
-    case 'trocar-ref': if (el.value) { estado.ref = el.value; render(); } return;
+    // a data de referência leva o filtro para o mês dela (se houver filtro de mês)
+    case 'trocar-ref': if (el.value) { estado.ref = el.value; if (estado.mes) estado.mes = mesDe(el.value); render(); } return;
+    case 'trocar-mes': estado.mes = el.value; estado.detalhe = null; return render();
     default:
   }
   if (el.id === 'in-plano' && el.files[0]) { aoEscolherPlano(el.files[0]); el.value = ''; }

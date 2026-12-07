@@ -8,6 +8,7 @@ import { frescorDosDados } from './regras.js';
 import { alocarRealizado } from './vinculo.js';
 import { calcularTudo, agregar } from './pacing.js';
 import { configDoCliente, configPlataforma, CONFIG_PADRAO } from '../config/config.js';
+import { tocaMes, gastoNoMes } from './mes.js';
 
 // Comparações de margem com folga de arredondamento: índice 1,10 é "exatamente 10%", não fora.
 const EPS = 1e-9;
@@ -105,8 +106,10 @@ export function ajusteDaLinha(m, orcamentos) {
  * Contas de um cliente: uma por plataforma. Os números consideram só as linhas em veiculação
  * na data de referência (o que ainda dá para ajustar). A oscilação compara o índice de hoje
  * com o das mesmas linhas um dia antes.
+ * `mes` ('AAAA-MM') é só filtro: entram as linhas cujo período toca o mês, com o ritmo calculado
+ * pelo período inteiro de cada uma; `gastoMes` é o gasto dentro do mês (dias fechados).
  */
-export function contasDoCliente(ws, ref) {
+export function contasDoCliente(ws, ref, { mes = '' } = {}) {
   const hoje = calcularCliente(ws, ref);
   if (!hoje) return [];
   const orcamentos = orcamentosDosConjuntos(ws.realizado, ref);
@@ -114,9 +117,11 @@ export function contasDoCliente(ws, ref) {
   const ontem = calcularCliente(ws, addDias(ref, -1));
   const metOntem = new Map(ontem.metricas.map((m) => [m.linhaId, m]));
   const { cfg } = hoje;
-  const plataformas = [...new Set(hoje.metricas.map((m) => m.linha.plataforma))].sort();
+  const doMes = hoje.metricas.filter((m) => tocaMes(m.linha.inicio, m.linha.fim, mes));
+  const noMes = mes ? gastoNoMes(hoje.alloc.alocacoes, mes, ref) : null;
+  const plataformas = [...new Set(doMes.map((m) => m.linha.plataforma))].sort();
   return plataformas.map((plat) => {
-    const todas = hoje.metricas.filter((m) => m.linha.plataforma === plat);
+    const todas = doMes.filter((m) => m.linha.plataforma === plat);
     const ativas = todas.filter((m) => m.situacao === 'ativa');
     const t = agregar(ativas, cfg);
     const tOntem = agregar(ativas.map((m) => metOntem.get(m.linhaId)).filter((m) => m && m.situacao !== 'agendada'), cfg);
@@ -139,6 +144,7 @@ export function contasDoCliente(ws, ref) {
       investimento: t.investimento,
       planejadoAteOntem: t.planejadoAteOntem,
       gasto: t.gasto,
+      gastoMes: noMes ? todas.reduce((s, m) => s + (noMes.get(m.linhaId) || 0), 0) : null,
       saldo: t.saldo,
       indice: t.indice,
       indiceOntem: tOntem.indice,
@@ -163,9 +169,9 @@ export function contasDoCliente(ws, ref) {
 }
 
 /** Todas as contas de todos os clientes, com o placar do topo do painel. */
-export function montarPainel(workspaces, ref) {
-  const contas = workspaces.flatMap((ws) => contasDoCliente(ws, ref));
-  return { ref, contas, placar: placar(contas) };
+export function montarPainel(workspaces, ref, { mes = '' } = {}) {
+  const contas = workspaces.flatMap((ws) => contasDoCliente(ws, ref, { mes }));
+  return { ref, mes, contas, placar: placar(contas) };
 }
 
 /**
@@ -242,6 +248,7 @@ export function agruparPorCliente(contas, cfg = CONFIG_PADRAO) {
       analista: analistas.length === 1 ? analistas[0] : null,
       total: {
         investimento: s('investimento'), planejadoAteOntem: s('planejadoAteOntem'), gasto: s('gasto'), projecaoFim: s('projecaoFim'),
+        gastoMes: g.contas.some((c) => c.gastoMes !== null && c.gastoMes !== undefined) ? g.contas.reduce((t, c) => t + (c.gastoMes || 0), 0) : null,
         // com alguma conta de dado parado, o total do cliente não tem sentido confiável
         indice, desvio: indice === null ? null : indice - 1, sentido: ativas.some((c) => c.desatualizado) ? null : sentido(indice, cfg),
         nFora: g.contas.reduce((t, c) => t + c.fora.length, 0), nAtivas: ativas.length,

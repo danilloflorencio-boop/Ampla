@@ -12,6 +12,7 @@
 // localStorage: o workspace guarda só o que veio por upload.
 import { normalizarRealizado, mesclarRealizado } from './realizado.js';
 import { chaveNome } from './clientes.js';
+import { limitesDoMes } from './mes.js';
 
 const COLUNAS_TEXTO_EXCETO = new Set(['data', 'gasto']);
 
@@ -75,10 +76,12 @@ export function realizadoComAuto(w, auto) {
 /** Cópia do workspace com o realizado automático: é o que o núcleo calcula. */
 export const comRealizadoAuto = (w, auto) => (w ? { ...w, realizado: realizadoComAuto(w, auto) } : w);
 
-/** Resumo de cada nome da base de custo (para a tabela de correspondência). */
-export function resumoPacote(auto) {
+/** Resumo de cada nome da base de custo (para a tabela de correspondência). Com `mes`, só o gasto do mês. */
+export function resumoPacote(auto, mes = '') {
   if (!auto) return [];
-  return [...auto.clientes.entries()].map(([nome, regs]) => {
+  const l = limitesDoMes(mes);
+  return [...auto.clientes.entries()].map(([nome, todos]) => {
+    const regs = l ? todos.filter((r) => r.data >= l.inicio && r.data <= l.fim) : todos;
     let gasto = 0, inicio = null, fim = null;
     for (const r of regs) {
       gasto += r.gasto;
@@ -86,7 +89,7 @@ export function resumoPacote(auto) {
       if (!fim || r.data > fim) fim = r.data;
     }
     return { nome, registros: regs.length, gasto, inicio, fim, plataformas: [...new Set(regs.map((r) => r.plataforma))].sort() };
-  }).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  }).filter((r) => !l || r.registros > 0).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
 const DIA_HORA = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });

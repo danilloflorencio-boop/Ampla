@@ -7,11 +7,13 @@ import { calcularTudo, agregar, indexarAlocacoes } from './pacing.js';
 import { avaliarRegras, aplicarDecisoes } from './regras.js';
 import { planoAtivo, soPacing } from './painel.js';
 import { configDoCliente } from '../config/config.js';
+import { tocaMes, gastoNoMes } from './mes.js';
 
 /**
  * @param {object} w      workspace do cliente
  * @param {string} ref    data de referência
- * @param {{ plataforma?, flight?, produto?, praca?, situacao? }} f  filtros
+ * @param {{ plataforma?, flight?, produto?, praca?, situacao?, mes? }} f  filtros. `mes` ('AAAA-MM') só
+ *   escolhe as linhas cujo período toca o mês; o ritmo de cada linha segue o período inteiro.
  */
 export function contextoCliente(w, ref, f = {}) {
   const plano = planoAtivo(w);
@@ -24,7 +26,7 @@ export function contextoCliente(w, ref, f = {}) {
   const alloc = alocarRealizado(registros, plano.linhas, w.vinculos, ref);
   const { metricas: metricasTodas } = calcularTudo(plano.linhas, alloc.alocacoes, ref, cfg);
   const metricas = metricasTodas.filter((m) => (!f.plataforma || m.linha.plataforma === f.plataforma) && (!f.flight || m.linha.flightId === f.flight)
-    && (!f.produto || m.linha.produto === f.produto) && (!f.praca || m.linha.praca === f.praca) && (!f.situacao || m.situacao === f.situacao));
+    && (!f.produto || m.linha.produto === f.produto) && (!f.praca || m.linha.praca === f.praca) && (!f.situacao || m.situacao === f.situacao) && tocaMes(m.linha.inicio, m.linha.fim, f.mes));
   const total = agregar(metricas, cfg);
   const ext = ultimaExtracao(registros);
   const brutos = avaliarRegras({
@@ -46,7 +48,7 @@ export function contextoCliente(w, ref, f = {}) {
   const uniq = (arr) => [...new Set(arr)].sort();
   const opcoes = {
     plataformas: uniq(plano.linhas.map((l) => l.plataforma)).map((v) => ({ v, r: v })),
-    flights: plano.flights.map((fl) => ({ v: fl.id, r: fl.aba })),
+    flights: plano.flights.filter((fl) => tocaMes(fl.inicioEfetivo || fl.inicio, fl.fimEfetivo || fl.fim, f.mes)).map((fl) => ({ v: fl.id, r: fl.aba })),
     produtos: uniq(plano.linhas.map((l) => l.produto)).map((v) => ({ v, r: v })),
     pracas: uniq(plano.linhas.map((l) => l.praca)).map((v) => ({ v, r: v })),
   };
@@ -54,5 +56,6 @@ export function contextoCliente(w, ref, f = {}) {
   return {
     ws: w, plano, cfg, ref, filtros: f, opcoes, entidades, nomes, sugestoes, alloc,
     metricasTodas, metricas, total, alertas, alertasFiltrados, ultimaExtracao: ext, pendenciasVinculo,
+    gastoMes: gastoNoMes(alloc.alocacoes, f.mes, ref),
   };
 }
