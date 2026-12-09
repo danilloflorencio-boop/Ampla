@@ -58,7 +58,18 @@ um adaptador que produza os registros deste contrato e chame `normalizarRealizad
 
 ## Base de custo automática (view "MIDIA_DADOS".vw_custo_campanhas)
 
-**Atualização diária sem depender de computador:** `tools/apps-script/Sincronizar.gs` faz o mesmo que o
+**Atualização no computador (fase de pré-teste, a usada hoje):** `tools/sincronizar.py` está no
+repositório e roda em qualquer máquina com Python e `psycopg2-binary`. Ele lê as credenciais de um
+`.env` local (`monitor-pacing/.env` ou a pasta `consultas_midia` ao lado do repositório), que nunca vai
+para o Git, e grava `dados/realizado-auto.js`, `dist/dados/realizado-auto.js`, um CSV por cliente em
+`dados/csv/` e o registro `dados/sincronizar.log`. Ao final, avisa linhas descartadas, base sem dados
+recentes, cliente escrito de jeitos diferentes e cliente com custo zerado. Atalhos para Windows:
+`tools/atualizar-dados.bat` (atualiza agora) e `tools/agendar-atualizacao.bat` (agenda todo dia às 7h,
+com o computador ligado).
+
+**Não usado nesta fase:** a atualização online oficial será providenciada pela agência. O
+`tools/apps-script/Sincronizar.gs` fica só como referência; ele exigiria guardar a senha num serviço
+online, o que não se faz no pré-teste. Na referência, ele faz o mesmo que o
 `sincronizar.py`, mas roda no Google Apps Script da Ampla, todo dia, e grava
 `Monitor de Pacing/dados/realizado-auto.js` no Google Drive, ao lado do `monitor-pacing.html`. As
 credenciais ficam nas Propriedades do script (`PG_HOST`, `PG_PORT`, `PG_DBNAME`, `PG_USER`,

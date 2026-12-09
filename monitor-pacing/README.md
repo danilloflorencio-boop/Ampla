@@ -39,6 +39,14 @@ fictícios ("Demo …"), com uma equipe fictícia, para mostrar o painel e os av
 O `index.html` usa caminhos relativos. Com o Pages ativado na branch principal do repositório,
 o monitor fica em `https://<usuário>.github.io/<repo>/monitor-pacing/`.
 
+### Base de custo atualizada (pré-teste, no seu computador)
+
+1. Tenha a pasta `consultas_midia` com o `.env` (a senha fica só nele) ao lado do repositório, ou copie
+   o `.env` para dentro de `monitor-pacing/`.
+2. Clique duas vezes em `tools/atualizar-dados.bat`: ele busca o custo na view e mostra o resumo.
+3. Abra `dist/monitor-pacing.html`: o topo mostra "Dados atualizados automaticamente em…".
+4. Para atualizar todo dia sozinho, clique uma vez em `tools/agendar-atualizacao.bat` (7h, computador ligado).
+
 ## Fluxo de uso
 
 1. **Importar plano (.xlsx)**: o export do Google Sheets no formato Ampla. Cada aba vira um flight.
