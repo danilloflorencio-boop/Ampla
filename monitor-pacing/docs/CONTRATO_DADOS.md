@@ -58,6 +58,14 @@ um adaptador que produza os registros deste contrato e chame `normalizarRealizad
 
 ## Base de custo automática (view "MIDIA_DADOS".vw_custo_campanhas)
 
+**Atualização diária sem depender de computador:** `tools/apps-script/Sincronizar.gs` faz o mesmo que o
+`sincronizar.py`, mas roda no Google Apps Script da Ampla, todo dia, e grava
+`Monitor de Pacing/dados/realizado-auto.js` no Google Drive, ao lado do `monitor-pacing.html`. As
+credenciais ficam nas Propriedades do script (`PG_HOST`, `PG_PORT`, `PG_DBNAME`, `PG_USER`,
+`PG_PASSWORD`), nunca no código. A função `configurar` testa a conexão, grava a primeira carga e agenda a
+execução diária; falhas chegam por e-mail. `tests/apps-script.test.js` garante que o pacote gerado é lido
+pelo monitor como o do `sincronizar.py`.
+
 O adaptador já existe e roda fora do monitor: `consultas_midia/sincronizar.py` (Python, só SELECT,
 sessão somente leitura). Ele grava `dados/realizado-auto.js` (e uma cópia em `dist/dados/`), que o
 monitor lê ao abrir, e um CSV por cliente em `dados/csv/` neste formato, para upload manual.
