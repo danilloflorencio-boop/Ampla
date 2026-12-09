@@ -21,13 +21,16 @@ import json
 import re
 import sys
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 RAIZ = Path(__file__).resolve().parent.parent          # monitor-pacing/
 VIEW = '"MIDIA_DADOS".vw_custo_campanhas'
-FUSO = ZoneInfo("America/Sao_Paulo")
+try:
+    FUSO = ZoneInfo("America/Sao_Paulo")
+except Exception:  # Windows sem a tabela de fusos (pacote tzdata): Brasília é UTC−3 o ano todo
+    FUSO = timezone(timedelta(hours=-3), "America/Sao_Paulo")
 COLUNAS = ["data", "plataforma", "conta_id", "conta_nome", "campanha_id", "campanha_nome",
            "conjunto_id", "conjunto_nome", "gasto", "data_extracao"]
 SQL = (
@@ -37,18 +40,34 @@ SQL = (
 
 
 # ------------------------------------------------------------------ credenciais
-def achar_env(explicito=None):
-    candidatos = [Path(explicito)] if explicito else [
-        RAIZ / ".env",
-        RAIZ.parent / "consultas_midia" / ".env",
-        RAIZ.parent.parent / "consultas_midia" / ".env",
-        Path.home() / "consultas_midia" / ".env",
-    ]
-    for c in candidatos:
+# Pastas da pasta de usuário onde costuma ficar a consultas_midia (Windows em português e em inglês).
+PASTAS_DO_USUARIO = ["", "Documents", "Documentos", "Desktop", "Área de Trabalho", "Videos", "Vídeos",
+                     "Downloads", "OneDrive", "OneDrive - Ampla"]
+
+
+def candidatos_env(raiz=RAIZ, casa=None):
+    """Onde procurar o .env, nesta ordem: a pasta do monitor, uma pasta consultas_midia nas pastas
+    acima dela e, por fim, uma consultas_midia em até 4 níveis dentro das pastas comuns do usuário."""
+    casa = Path.home() if casa is None else casa
+    yield raiz / ".env"
+    for acima in list(raiz.parents)[:4]:
+        yield acima / "consultas_midia" / ".env"
+    for nome in PASTAS_DO_USUARIO:
+        base = casa / nome if nome else casa
+        if not base.is_dir():
+            continue
+        for nivel in range(0, 4):
+            yield from sorted(base.glob("/".join(["*"] * nivel + ["consultas_midia", ".env"])))
+
+
+def achar_env(explicito=None, raiz=RAIZ, casa=None):
+    if explicito:
+        return Path(explicito)
+    for c in candidatos_env(raiz, casa):
         if c.is_file():
             return c
-    sys.exit("Não encontrei o arquivo .env. Copie o .env da pasta consultas_midia para a pasta monitor-pacing "
-             "(ou rode com --env caminho\\do\\.env).")
+    sys.exit("Não encontrei o arquivo .env da pasta consultas_midia. Copie o .env para a pasta do monitor "
+             f"({raiz}) e rode de novo.")
 
 
 def ler_env(arquivo):
@@ -179,7 +198,9 @@ def main():
     args = a.parse_args()
 
     agora = datetime.now(FUSO)
-    env = ler_env(achar_env(args.env))
+    arquivo_env = achar_env(args.env)
+    print(f"Credenciais: {arquivo_env}")
+    env = ler_env(arquivo_env)
     linhas = ler_view(env)
     pacote, descartadas = montar_pacote(linhas, agora.isoformat(timespec="seconds"))
     destinos = gravar(pacote, RAIZ)
